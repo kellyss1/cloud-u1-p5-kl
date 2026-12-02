@@ -100,3 +100,18 @@ resource "aws_instance" "mi_instancia_efs" {
 }
 
 
+data "aws_subnets" "vpc_efs" {
+  filter {
+    name   = "vpc-id"
+    values = ["vpc-0856e303a983cbc0f"]
+  }
+}
+
+# Sistema de archivos EFS (NFSv4.1).
+resource "aws_efs_file_system" "mi_efs" {}
+
+# Punto de montaje del EFS en la primera subred encontrada de la VPC.
+resource "aws_efs_mount_target" "mi_efs" {
+  file_system_id = aws_efs_file_system.mi_efs.id
+  subnet_id      = sort(data.aws_subnets.vpc_efs.ids)[0]
+}
