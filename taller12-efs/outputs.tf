@@ -18,3 +18,8 @@ output "zonas_disponibilidad" {
   description = "Zonas de disponibilidad de las instancias creadas"
   value = aws_instance.mi_instancia_efs[*].availability_zone
 }
+
+output "id_mount_target_efs" {
+  description = "Id del mount target de EFS"
+  value       = aws_efs_mount_target.mi_efs.id
+}
