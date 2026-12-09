@@ -13,7 +13,7 @@ variable "key_name" {
 variable "instance_type" {
   description = "Tipo de Instancia"
   type = string
-  default = "t2.medium"
+  default = "t2.micro"
 }
 
 variable "num_instancias" {

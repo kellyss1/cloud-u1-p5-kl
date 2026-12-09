@@ -70,4 +70,117 @@ resource "aws_instance" "instancias_ec2" {
   tags = {
     Name = "mi_instancia_${count.index +1}"
   }
+  user_data = <<-USERDATA
+      #!/bin/bash
+    
+    dnf update -y
+    dnf install -y httpd
+    systemctl enable --now httpd
+    
+    # Declarar las variables
+    IP=$(hostname -I)
+    USUARIO=$(whoami)
+    HOSTNAME=$(hostname)
+    FECHA=$(date)
+    
+    # Pagina HTML (quitamos las comillas simples de EOF)
+    cat > /var/www/html/index.html <<EOF
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+    <meta charset="UTF-8">
+    <title>Mi primera instancia EC2</title>
+    </head>
+    <body>
+    <h1>Bienvenidos a AWS</h1>
+    <h1>IP: $IP</h1>
+    <h1>Usuario: $USUARIO</h1>
+    <h1>Hostname: $HOSTNAME</h1>
+    <h1>Fecha: $FECHA</h1>
+    </body>
+    </html>
+    EOF
+    USERDATA
+}
+
+
+# #Obtener subredes disponibles
+# data "aws_subnets" "vpc_subnets" {
+#   filter {
+#     name = "vcp_id"
+#     values = [var.vcp_id]
+#   }
+# }
+
+#Crear el ALB
+resource "aws_lb" "mi-alb" {
+  name = "mi-alb-terraform"
+  #false: balanceador publico
+  #true: balanceador privado
+  internal = false
+  load_balancer_type = "application"
+  ip_address_type = "ipv4"
+  security_groups = [aws_security_group.sg_elb.id]
+  #subnets = data.aws_subnets.vpc_subnets
+  subnets = ["subnet-0a8955a939048ace5", "subnet-08a89b515e53d275c", 
+            "subnet-0eaa5d301bd813f92", "subnet-050629b0693d3a911", 
+            "subnet-0a11aacc9a7306179", "subnet-034f986de280f8b3f"]
+}
+
+#Crear target group
+resource "aws_lb_target_group" "mi-target-group" {
+  name = "mi-target-group-terraform"
+  port = 80
+  protocol = "HTTP"
+  target_type = "instance"
+  #VPC donde se encuentran las instancias
+  vpc_id = var.vcp_id
+  load_balancing_algorithm_type = "round_robin"
+  #Health check
+  health_check {
+    #Habilitar hc
+    enabled = true
+    #Protocolo health check
+    protocol = "HTTP"
+    port = 80
+    path = "/"
+    interval = 30
+    timeout = 5 #Tiempo de espera para la respuestas de Health check
+
+    healthy_threshold = 2  #Numero de respuestas para considerar la instancia saludable
+    unhealthy_threshold = 2 #Numero de respuestas para considerar la instancia NO Saludable
+
+    matcher = "200" #Codigo de respuesta HTTP exitosa
+  }
+
+  tags = {
+    Name = "mi-target-group-terraform"
+  }
+
+}
+
+#Asociar Instancias al Target Group
+resource "aws_alb_target_group_attachment" "mi-tg-attachment" {
+  count = 3
+  #Identificador ARN del TG
+  target_group_arn = aws_lb_target_group.mi-target-group.arn
+  target_id = aws_instance.instancias_ec2[count.index].id
+
+  #Puerto donde se estan escuchando las instancias, mismo que el TG 
+  port = 80
+
+}
+
+#Crear Listener ALB
+resource "aws_alb_listener" "mi-listener" {
+  #Identificador del ARN del ALB al que se asociara el listener
+  load_balancer_arn = aws_lb.mi-alb.arn
+  #Puerto donde escucha el listener
+  port = 80
+  protocol = "HTTP"
+  
+  default_action {
+    type = "forward" #Reenviar
+    target_group_arn = aws_lb_target_group.mi-target-group.arn
+  }
 }
