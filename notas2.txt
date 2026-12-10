@@ -1,0 +1,368 @@
+# ==============================================================================
+# TALLER EFS (main.tf - autocontenido listo para copiar y ejecutar)
+# ==============================================================================
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+# Security Group para las instancias EC2
+resource "aws_security_group" "mi_security_group_efs_instancias" {
+  name        = "mi-security-group-terraform-efs_instancias"
+  description = "Security group para instancias EFS"
+  vpc_id      = "vpc-0856e303a983cbc0f"
+}
+
+# Security Group para el EFS
+resource "aws_security_group" "mi_security_group_efs" {
+  name        = "mi-security-group-terraform-efs"
+  description = "Security group para el sistema de archivos EFS"
+  vpc_id      = "vpc-0856e303a983cbc0f"
+}
+
+# --- Reglas de SG Instancia EC2 ---
+resource "aws_vpc_security_group_ingress_rule" "ingress_ssh_instancias" {
+  security_group_id = aws_security_group.mi_security_group_efs_instancias.id
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "salida_internet" {
+  security_group_id = aws_security_group.mi_security_group_efs_instancias.id
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "salida_efs" {
+  security_group_id            = aws_security_group.mi_security_group_efs_instancias.id
+  ip_protocol                  = "tcp"
+  from_port                    = 2049
+  to_port                      = 2049
+  referenced_security_group_id = aws_security_group.mi_security_group_efs.id
+}
+
+# --- Reglas de SG EFS ---
+resource "aws_vpc_security_group_ingress_rule" "entrada_efs" {
+  security_group_id            = aws_security_group.mi_security_group_efs.id
+  ip_protocol                  = "tcp"
+  from_port                    = 2049
+  to_port                      = 2049
+  referenced_security_group_id = aws_security_group.mi_security_group_efs_instancias.id
+}
+
+# --- Instancias EC2 ---
+resource "aws_instance" "mi_instancia_efs" {
+  ami                    = "ami-0c230065b91270bc6"
+  instance_type          = "t3.micro"
+  key_name               = "mi-primera-llaves-kl"
+  count                  = 2
+  vpc_security_group_ids = [aws_security_group.mi_security_group_efs_instancias.id]
+
+  tags = {
+    Name = "mi-instancia-efs-${count.index + 1}"
+  }
+}
+
+# --- Subredes y EFS ---
+data "aws_subnets" "vpc_efs" {
+  filter {
+    name   = "vpc-id"
+    values = ["vpc-0856e303a983cbc0f"]
+  }
+}
+
+resource "aws_efs_file_system" "mi_efs" {
+  tags = {
+    Name = "mi-efs-terraform"
+  }
+}
+
+resource "aws_efs_mount_target" "mi_efs" {
+  file_system_id  = aws_efs_file_system.mi_efs.id
+  subnet_id       = sort(data.aws_subnets.vpc_efs.ids)[0]
+  security_groups = [aws_security_group.mi_security_group_efs.id]
+}
+
+# --- Outputs EFS ---
+output "ids_instancias_efs" {
+  value = aws_instance.mi_instancia_efs[*].id
+}
+
+output "ip_publica_instancias_efs" {
+  value = aws_instance.mi_instancia_efs[*].public_ip
+}
+
+output "dns_efs" {
+  value = aws_efs_file_system.mi_efs.dns_name
+}
+
+###################
+
+# ==============================================================================
+# TALLER ALB / ELB (main.tf - autocontenido listo para copiar y ejecutar)
+# ==============================================================================
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+resource "aws_security_group" "sg_ec2" {
+  name        = "sg_ec2"
+  description = "Security Group Instancias"
+  vpc_id      = "vpc-0856e303a983cbc0f"
+}
+
+resource "aws_security_group" "sg_elb" {
+  name        = "sg_elb"
+  description = "Security Group Elb"
+  vpc_id      = "vpc-0856e303a983cbc0f"
+}
+
+# --- Reglas de EC2 ---
+resource "aws_vpc_security_group_ingress_rule" "ec2_entrada_http_origen_elb" {
+  security_group_id            = aws_security_group.sg_ec2.id
+  referenced_security_group_id = aws_security_group.sg_elb.id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
+}
+
+resource "aws_vpc_security_group_ingress_rule" "ec2_entrada_ssh_origen_todo_trafico" {
+  security_group_id = aws_security_group.sg_ec2.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+}
+
+resource "aws_vpc_security_group_egress_rule" "ec2_salida_todo_trafico" {
+  security_group_id = aws_security_group.sg_ec2.id
+  ip_protocol       = "-1"
+  cidr_ipv4         = "0.0.0.0/0"
+}
+
+# --- Reglas de ELB ---
+resource "aws_vpc_security_group_ingress_rule" "elb_entrada_http_origen_internet" {
+  security_group_id = aws_security_group.sg_elb.id
+  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = 80
+  to_port           = 80
+}
+
+resource "aws_vpc_security_group_egress_rule" "elb_salida_http_destino_ec2" {
+  security_group_id            = aws_security_group.sg_elb.id
+  referenced_security_group_id = aws_security_group.sg_ec2.id
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
+}
+
+# --- Instancias EC2 ---
+resource "aws_instance" "instancias_ec2" {
+  count                  = 3
+  ami                    = "ami-03131b864b200af53"
+  instance_type          = "t3.micro"
+  key_name               = "mi-primera-llaves-kl"
+  vpc_security_group_ids = [aws_security_group.sg_ec2.id]
+
+  tags = {
+    Name = "mi_instancia_${count.index + 1}"
+  }
+
+  user_data = <<-USERDATA
+    #!/bin/bash
+    dnf update -y
+    dnf install -y httpd
+    systemctl enable --now httpd
+
+    IP=$(hostname -I)
+    USUARIO=$(whoami)
+    HOSTNAME=$(hostname)
+    FECHA=$(date)
+
+    cat > /var/www/html/index.html <<EOF
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+    <meta charset="UTF-8">
+    <title>Mi primera instancia EC2</title>
+    </head>
+    <body>
+    <h1>Bienvenidos a AWS</h1>
+    <h1>IP: $IP</h1>
+    <h1>Usuario: $USUARIO</h1>
+    <h1>Hostname: $HOSTNAME</h1>
+    <h1>Fecha: $FECHA</h1>
+    </body>
+    </html>
+    EOF
+  USERDATA
+}
+
+# --- Obtener subredes disponibles ---
+data "aws_subnets" "vpc_subnets" {
+  filter {
+    name   = "vpc-id"
+    values = ["vpc-0856e303a983cbc0f"]
+  }
+}
+
+# --- Crear el ALB ---
+resource "aws_lb" "mi-alb" {
+  name               = "mi-alb-terraform"
+  internal           = false
+  load_balancer_type = "application"
+  ip_address_type    = "ipv4"
+  security_groups    = [aws_security_group.sg_elb.id]
+  subnets            = data.aws_subnets.vpc_subnets.ids
+}
+
+# --- Crear Target Group ---
+resource "aws_lb_target_group" "mi-target-group" {
+  name                          = "mi-target-group-terraform"
+  port                          = 80
+  protocol                      = "HTTP"
+  target_type                   = "instance"
+  vpc_id                        = "vpc-0856e303a983cbc0f"
+  load_balancing_algorithm_type = "round_robin"
+
+  health_check {
+    enabled             = true
+    protocol            = "HTTP"
+    port                = 80
+    path                = "/"
+    interval            = 30
+    timeout             = 5
+    healthy_threshold   = 2
+    unhealthy_threshold = 2
+    matcher             = "200"
+  }
+
+  tags = {
+    Name = "mi-target-group-terraform"
+  }
+}
+
+# --- Asociar Instancias al Target Group ---
+resource "aws_lb_target_group_attachment" "mi-tg-attachment" {
+  count            = 3
+  target_group_arn = aws_lb_target_group.mi-target-group.arn
+  target_id        = aws_instance.instancias_ec2[count.index].id
+  port             = 80
+}
+
+# --- Crear Listener ALB ---
+resource "aws_lb_listener" "mi-listener" {
+  load_balancer_arn = aws_lb.mi-alb.arn
+  port              = 80
+  protocol          = "HTTP"
+
+  default_action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.mi-target-group.arn
+  }
+}
+
+# --- Outputs ALB ---
+output "dns_balanceador" {
+  value = "http://${aws_lb.mi-alb.dns_name}"
+}
+
+output "id_instancias_alb" {
+  value = aws_instance.instancias_ec2[*].id
+}
+
+output "ip_publica_instancias_alb" {
+  value = aws_instance.instancias_ec2[*].public_ip
+}
+
+#########
+
+# ==============================================================================
+# 1. CODIGO DE CONSOLA / USER DATA PARA DESPLEGAR REPOSITORIO DE GITHUB
+# ==============================================================================
+
+# --- OPCION A: Para pegar en user_data de Terraform (Web HTML / PHP) ---
+  user_data = <<-USERDATA
+    #!/bin/bash
+    dnf update -y
+    dnf install -y httpd git php
+    systemctl enable --now httpd
+
+    rm -rf /var/www/html/*
+    git clone https://github.com/USUARIO/NOMBRE-REPO.git /var/www/html/
+    chown -R apache:apache /var/www/html
+    chmod -R 755 /var/www/html
+    systemctl restart httpd
+  USERDATA
+
+# --- OPCION B: Para pegar directo en User Data de Consola AWS (sin Terraform) ---
+#!/bin/bash
+dnf update -y
+dnf install -y httpd git php
+systemctl enable --now httpd
+rm -rf /var/www/html/*
+git clone https://github.com/USUARIO/NOMBRE-REPO.git /var/www/html/
+chown -R apache:apache /var/www/html
+chmod -R 755 /var/www/html
+systemctl restart httpd
+
+# --- OPCION C: Si la app del repo es Node.js (tiene package.json) ---
+#!/bin/bash
+dnf update -y
+dnf install -y git nodejs npm
+git clone https://github.com/USUARIO/NOMBRE-REPO.git /opt/app
+cd /opt/app
+npm install
+nohup npm start > /var/log/app.log 2>&1 &
+
+# ==============================================================================
+# 2. CODIGO PARA MONTAR DISCOS EN SSH (EBS Y EFS)
+# ==============================================================================
+
+# --- A. MONTAR DISCO ADICIONAL EBS (Taller 8 - Requiere formatear) ---
+lsblk -f
+sudo mkfs -t xfs /dev/sdb
+sudo mkdir -p /disco2
+sudo mount /dev/sdb /disco2
+df -hT /disco2
+echo "texto de prueba" | sudo tee /disco2/prueba.txt
+cat /disco2/prueba.txt
+
+# --- B. MONTAR SISTEMA DE ARCHIVOS EFS (Taller 12 - NO se formatea) ---
+# (Reemplaza fs-xxxxxxxx con el ID de tu EFS)
+nc -zv fs-xxxxxxxx.efs.us-east-1.amazonaws.com 2049
+sudo mkdir -p /efs1
+sudo mount -t nfs4 -o nfsvers=4.1 fs-xxxxxxxx.efs.us-east-1.amazonaws.com:/ /efs1
+df -hT /efs1
+echo "Archivo compartido EFS" | sudo tee /efs1/prueba.txt
+cat /efs1/prueba.txt
+```[cite: 4, 7, 10, 12, 13]
+
+
+@"
+*.exe
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+*.tfplan
+"@ | Out-File -Encoding utf8 .gitignore
+
+# 1. Inicializar Git en tu carpeta local y nombrar la rama principal
+git init
+git branch -M main
+
+# 2. Agregar tus archivos (.tf y .gitignore) y confirmar que no esté terraform.exe
+git add .
+git status
+
+# 3. Guardar los cambios en un commit
+git commit -m "Subiendo infraestructura Terraform examen cloud"
+
+# 4. Conectar con tu repositorio remoto de GitHub y subir
+git remote add origin https://github.com/kellyss1/NOMBRE-DEL-REPO.git
+git push -u origin main
