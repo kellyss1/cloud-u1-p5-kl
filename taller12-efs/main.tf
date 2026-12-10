@@ -86,7 +86,7 @@ resource "aws_vpc_security_group_ingress_rule" "entrada_efs" {
 #NO NECESITA REGLA DE SALIDA
 
 
-#Declaraciond de los recursos de AWS
+#Declaracion de los recursos de AWS
 resource "aws_instance" "mi_instancia_efs" {
     ami = var.ami_id
     instance_type = var.tipo_instancia
